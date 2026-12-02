@@ -73,7 +73,7 @@ const PANCH = (() => {
   const KAR = ['Kiṃstughna','Bava','Bālava','Kaulava','Taitila','Garaja','Vaṇija','Viṣṭi','Śakuni','Catuṣpāda','Nāga'];
   const KAR_D = ['किंस्तुघ्न','बव','बालव','कौलव','तैतिल','गरज','वणिज','विष्टि','शकुनि','चतुष्पाद','नाग'];
   const VARA = ['Ravivāra','Somavāra','Maṅgalavāra','Budhavāra','Guruvāra','Śukravāra','Śanivāra'];
-  const VARA_D = ['रविवार','सोमवार','मङ्गलवार','बुधवार','गुरुवार','शुक्रवार','शनिवार'];
+  const VARA_D = ['भानुवासरः','इन्दुवासरः','भौमवासरः','सौम्यवासरः','गुरुवासरः','भृगुवासरः','स्थिरवासरः'];
 
   function name(kind, i) {
     if (kind === 'tithi') {

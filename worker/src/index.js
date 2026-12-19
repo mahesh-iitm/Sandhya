@@ -20,7 +20,7 @@ function dayEvents(u,offset,now=Date.now()){const [y,m,d]=localYMD(now,u.tz);con
  const p=JSON.parse(u.prefs||'{}'),on=p.n||[1,1,1],lead=+p.lead||0,ds=dt.toISOString().slice(0,10);
  return KEYS.map((k,i)=>({k,i,ds,on:!!on[i],K:K[k],at:K[k].start-lead*MIN}))}
 function body(u,K,k){const ord=k==='madhyahnika'?['madhyama','uttama','adhama']:['uttama','madhyama','adhama'];
- const sc=scOf(u);return ord.map(x=>`${Lx(KL[x],sc)} ${hm(K[x][0],u.tz)} – ${hm(K[x][1],u.tz)}`).join('\n')}
+ const sc=scOf(u);return ord.map(x=>`${Lx(KL[x],sc)} ${hm(K[x][0],u.tz)} – ${hm(K[x][1]-MIN,u.tz)}`).join('\n')}
 function nextAlert(u,after){for(let o=0;o<3;o++)for(const e of dayEvents(u,o,after))if(e.on&&e.at>after)return e;return null}
 
 async function upsert(env,b){const id=b.id;if(!okId(id))return json({error:'bad id'},400);

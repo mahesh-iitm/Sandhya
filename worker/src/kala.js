@@ -18,7 +18,7 @@ export function kalas(y,mo,d,lat,lng,el){const ms=Date.UTC(y,mo,d,12)-lng/15*36e
  const K={pratah:{uttama:[r-48*MIN,dawn],madhyama:[dawn,r],adhama:[r,r+72*MIN],prayaschitta:[r+72*MIN,pe]},
   madhyahnika:{uttama:[n-48*MIN,n],madhyama:[mm0,n-48*MIN],adhama:[n,n+72*MIN],prayaschitta:[n+72*MIN,pe]},
   sayam:{uttama:[s-48*MIN,s],madhyama:[s,nd],adhama:[nd,s+72*MIN],prayaschitta:[s+72*MIN,pe]}};
- for(const k of KEYS){const v=K[k];v.start=Math.min(v.uttama[0],v.madhyama[0]);v.end=v.adhama[1]}return K}
+ const RM=x=>Math.round(x/MIN)*MIN;for(const k of KEYS){const v=K[k];for(const kk of ['uttama','madhyama','adhama','prayaschitta'])v[kk]=v[kk].map(RM);v.start=Math.min(v.uttama[0],v.madhyama[0]);v.end=v.adhama[1]}return K}
 // local Y/M/D for a timestamp in a time zone
 export function localYMD(ms,tz){const p=new Intl.DateTimeFormat('en-CA',{timeZone:tz||'UTC',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(ms));const g=t=>+p.find(x=>x.type===t).value;return [g('year'),g('month')-1,g('day')]}
 export function hm(ms,tz){return new Date(ms).toLocaleTimeString('en-IN',{timeZone:tz||'UTC',hour:'2-digit',minute:'2-digit',hour12:true}).replace(/\s?(am|pm)/i,m=>' '+m.trim().toUpperCase())}

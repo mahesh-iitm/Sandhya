@@ -210,6 +210,8 @@ const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+Stri
 let day=new Date(); day.setHours(12,0,0,0);
 
 const S=(t,m)=>new Date(+t+m*min);
+// Kāla boundaries are rounded to the whole minute; a span is shown as start – (next start − 1 min), so no minute belongs to two kālas.
+const RM=t=>new Date(Math.round(+t/min)*min), fmtE=t=>t?fmt(new Date(+t-min)):'—';
 function calc(d){if(!loc)return null;const x=SUN.times(d,loc.lat,loc.lng,loc.el||0);if(!x.rise||!x.set)return {polar:true,...x};
  const r=x.rise,n=x.noon,st=x.set,pe=S(st,180),dawn=x.dawn||r,nd=x.nauticalDusk||S(st,72);
  const mm0=(S(n,-48)-S(r,264))/min>=24?S(r,264):S(n,-96);
@@ -217,12 +219,12 @@ function calc(d){if(!loc)return null;const x=SUN.times(d,loc.lat,loc.lng,loc.el|
   pratah:{uttama:[S(r,-48),dawn],madhyama:[dawn,r],adhama:[r,S(r,72)],prayaschitta:[S(r,72),pe]},
   madhyahnika:{uttama:[S(n,-48),n],madhyama:[mm0,S(n,-48)],adhama:[n,S(n,72)],prayaschitta:[S(n,72),pe]},
   sayam:{uttama:[S(st,-48),st],madhyama:[st,nd],adhama:[nd,S(st,72)],prayaschitta:[S(st,72),pe]}};
- for(const k in K){const v=K[k];v.start=new Date(Math.min(v.uttama[0],v.madhyama[0]));v.end=v.adhama[1]}
- return {...x,K,brahma:[S(r,-96),S(r,-48)]}}
+ for(const k in K){const v=K[k];for(const kk of ['uttama','madhyama','adhama','prayaschitta'])v[kk]=v[kk].map(RM);v.start=new Date(Math.min(v.uttama[0],v.madhyama[0]));v.end=v.adhama[1]}
+ return {...x,K,brahma:[RM(S(r,-96)),RM(S(r,-48))]}}
 
 const NAMES={pratah:'Prātaḥ Sandhyā',madhyahnika:'Mādhyāhnika',sayam:'Sāyaṁ Sandhyā'},KEYS=['pratah','madhyahnika','sayam'];
 const KALA=[['uttama','Uttama'],['madhyama','Madhyama'],['adhama','Adhama']];
-const span=([a,b])=>b>a?`${fmt(a)} – ${fmt(b)}`:'—';
+const span=([a,b])=>b>a?`${fmt(a)} – ${fmtE(b)}`:'—';
 const summary=v=>KALA.map(([k,l])=>`${l} ${span(v[k])}`).join('\n');
 function events(d){const s=calc(d);if(!s||s.polar)return[];
  return KEYS.map((k,i)=>({k:i,name:NAMES[k],at:s.K[k].start,end:s.K[k].end,body:summary(s.K[k])}))}
@@ -390,9 +392,9 @@ function render(){
  if(s.polar){$('cards').innerHTML='<div class="c"><i style="background:var(--line)"></i><h2>No sunrise or sunset</h2><p>The Sun does not rise or set here on this date.</p></div>';return}
  const now=new Date(),det=$('detail').checked,col={pratah:'var(--dawn)',madhyahnika:'var(--noon)',sayam:'var(--dusk)'},desc={pratah:'Morning',madhyahnika:'Midday',sayam:'Evening'};
  const row=(l,iv,cls='')=>`<div class="k ${cls}${iv[1]>iv[0]&&now>=iv[0]&&now<iv[1]?' now':''}"><span>${L(l)}</span><span>${span(iv)}</span></div>`;
- $('cards').innerHTML=`<div class="sd"><header><i style="background:#7b6fd6"></i><h2>${L('Brāhma Muhūrta')}</h2><p>Before dawn</p><div class="t">${fmt(s.brahma[0])}<small>until ${fmt(s.brahma[1])}</small></div></header></div>`+
+ $('cards').innerHTML=`<div class="sd"><header><i style="background:#7b6fd6"></i><h2>${L('Brāhma Muhūrta')}</h2><p>Before dawn</p><div class="t">${fmt(s.brahma[0])}<small>until ${fmtE(s.brahma[1])}</small></div></header></div>`+
  KEYS.map(k=>{const v=s.K[k],ord=k==='madhyahnika'?[KALA[1],KALA[0],KALA[2]]:KALA;
-  return `<div class="sd"><header><i style="background:${col[k]}"></i><h2>${L(NAMES[k])}</h2><p>${desc[k]}</p><div class="t">${fmt(v.start)}<small>until ${fmt(v.end)}</small></div></header>${ord.map(([kk,l])=>row(l,v[kk])).join('')}${det?row('Prāyaścitta',v.prayaschitta,'kp'):''}${doneBar(k,v)}</div>`}).join('');
+  return `<div class="sd"><header><i style="background:${col[k]}"></i><h2>${L(NAMES[k])}</h2><p>${desc[k]}</p><div class="t">${fmt(v.start)}<small>until ${fmtE(v.end)}</small></div></header>${ord.map(([kk,l])=>row(l,v[kk])).join('')}${det?row('Prāyaścitta',v.prayaschitta,'kp'):''}${doneBar(k,v)}</div>`}).join('');
  renderTrack();updateShare();renderPanch();
  $('sun').innerHTML=[['Sunrise',s.rise,s.geoRise],['Solar noon',s.noon,null],['Sunset',s.set,s.geoSet]].map(x=>`<div>${x[0]}<b>${fmt(x[1])}</b>${x[2]?'('+fmt(x[2])+')':'&nbsp;'}</div>`).join('');
  drawArc(s);

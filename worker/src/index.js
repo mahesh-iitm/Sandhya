@@ -28,9 +28,16 @@ async function upsert(env,b){const id=b.id;if(!okId(id))return json({error:'bad 
  const u={id,lat:Math.round(lat*1e3)/1e3,lng:Math.round(lng*1e3)/1e3,el:Math.max(0,Math.min(6000,+b.el||0)),place:String(b.place||'').slice(0,60),tz:String(b.tz||'UTC').slice(0,64),
   prefs:JSON.stringify({n:(b.prefs?.n||[1,1,1]).map(x=>x?1:0),lead:[0,5,10,15].includes(+b.prefs?.lead)?+b.prefs.lead:0,script:['en','sa','te','ta'].includes(b.prefs?.script)?b.prefs.script:'en'})};
  try{new Intl.DateTimeFormat('en',{timeZone:u.tz})}catch{u.tz='UTC'}
- const old=await env.DB.prepare('SELECT sub FROM users WHERE id=?').bind(id).first();
+ const old=await env.DB.prepare('SELECT sub,next_at,next_k FROM users WHERE id=?').bind(id).first();
  const sub=b.sub===undefined?(old?.sub??null):(b.sub?JSON.stringify(b.sub):null);
- const nx=sub?nextAlert(u,Date.now()):null;
+ // Reopening the app or refreshing a subscription in the due minute must
+ // not advance past an alert that cron has yet to send (including retries).
+ const now=Date.now();
+ let nx=sub?nextAlert(u,now):null;
+ if(sub&&sub===old?.sub&&old.next_at!=null&&old.next_at<=now&&now-old.next_at<3*MIN){
+  const due=nextAlert(u,old.next_at-1);
+  if(due?.at===old.next_at&&old.next_k===due.ds+':'+due.k)nx=due;
+ }
  await env.DB.prepare(`INSERT INTO users(id,lat,lng,el,place,tz,prefs,sub,next_at,next_k,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?)
   ON CONFLICT(id) DO UPDATE SET lat=excluded.lat,lng=excluded.lng,el=excluded.el,place=excluded.place,tz=excluded.tz,prefs=excluded.prefs,sub=excluded.sub,next_at=excluded.next_at,next_k=excluded.next_k,updated=excluded.updated`)
   .bind(id,u.lat,u.lng,u.el,u.place,u.tz,u.prefs,sub,nx?.at??null,nx?`${nx.ds}:${nx.k}`:null,Date.now()).run();
@@ -53,10 +60,19 @@ async function tick(env){const now=Date.now();
  const stmts=await Promise.all(due.map(async u=>{const [ds,k]=(u.next_k||':').split(':');let res=null;
   if(now-u.next_at<30*MIN){const e=dayEvents(u,0,u.next_at+1).concat(dayEvents(u,1,u.next_at+1)).find(x=>x.ds===ds&&x.k===k);
    if(e){const payload=JSON.stringify({title:Lx(NAMES[k],scOf(u)),body:body(u,e.K,k),tag:`${ds}-${k}`,url:'/Sandhya/'});
-    try{res=await sendPush(JSON.parse(u.sub),payload,v)}catch(err){res=null}}}
-  if(res&&(res.status===404||res.status===410))return env.DB.prepare('UPDATE users SET sub=NULL,next_at=NULL,next_k=NULL WHERE id=?').bind(u.id);
+    try{res=await sendPush(JSON.parse(u.sub),payload,v)}catch{res=null}
+    // Leave this alert due for the next minute on a transient failure.
+    // Stop after two minutes, and never overwrite a newly changed schedule.
+    if(now-u.next_at<2*MIN&&(!res||res.status===429||res.status>=500))
+     return env.DB.prepare('UPDATE users SET last_push=?,last_status=? WHERE id=? AND next_at=? AND sub=?')
+      .bind(now,res?.status??null,u.id,u.next_at,u.sub);
+   }}
+  if(res&&(res.status===404||res.status===410))
+   return env.DB.prepare('UPDATE users SET sub=NULL,next_at=NULL,next_k=NULL,last_push=?,last_status=? WHERE id=? AND next_at=? AND sub=?')
+    .bind(now,res.status,u.id,u.next_at,u.sub);
   const nx=nextAlert(u,Math.max(u.next_at,now-60e3)+1000);
-  return env.DB.prepare('UPDATE users SET next_at=?,next_k=?,last_push=?,last_status=? WHERE id=?').bind(nx?.at??null,nx?`${nx.ds}:${nx.k}`:null,now,res?res.status:null,u.id)}));
+  return env.DB.prepare('UPDATE users SET next_at=?,next_k=?,last_push=?,last_status=? WHERE id=? AND next_at=? AND sub=?')
+   .bind(nx?.at??null,nx?`${nx.ds}:${nx.k}`:null,now,res?.status??null,u.id,u.next_at,u.sub)}));
  for(let i=0;i<stmts.length;i+=100)await env.DB.batch(stmts.slice(i,i+100))}
 
 export default {

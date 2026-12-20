@@ -221,8 +221,9 @@ details summary{cursor:pointer;color:var(--soft);font-size:16px;margin-top:8px}
  <label class="ck"><input type="checkbox" id="n1" checked> <span data-l="Mādhyāhnika">Mādhyāhnika</span></label>
  <label class="ck"><input type="checkbox" id="n2" checked> <span data-l="Sāyaṁ Sandhyā">Sāyaṁ Sandhyā</span></label>
  <div class="row" style="margin-top:6px"><span>Alert</span><select id="lead"><option value="0">at the start</option><option value="5">5 min before</option><option value="10">10 min before</option><option value="15">15 min before</option></select></div>
- <div class="row" style="margin-top:10px"><button class="pri" id="notif">Turn on notifications</button><button id="test">Test</button></div>
- <p class="st" id="nst"></p>
+ <div class="row" style="margin-top:10px"><button class="pri" id="notif">Turn on notifications</button><button id="retry" hidden>Retry</button><button id="test">Test on device</button></div>
+ <p class="st" id="nst" role="status"></p>
+ <p class="st" id="testStatus" role="status"></p>
  <label class="ck" style="margin-top:6px"><input type="checkbox" id="autoloc" checked> Update my location each time I open the app</label>
 </section>
 
@@ -238,6 +239,7 @@ details summary{cursor:pointer;color:var(--soft);font-size:16px;margin-top:8px}
 <script src="astronomy.min.js"></script>
 <script src="panchanga.js"></script>
 <script src="scripts.js"></script>
+<script src="reminders.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -247,7 +249,7 @@ const TAMIL_M=['சித்திரை','வைகாசி','ஆனி','ஆ�
 const L=k=>(!SCR||SCR==='en'||typeof SCRIPT_T==='undefined'||!SCRIPT_T[k])?k:SCRIPT_T[k][SCR];
 function applyScript(){document.documentElement.dataset.script=SCR||'en';document.documentElement.lang={sa:'sa',te:'te',ta:'ta'}[SCR]||'en';
  document.querySelectorAll('[data-l]').forEach(e=>e.textContent=L(e.dataset.l));$('scrSel').value=SCR||'en'}
-function setScript(v){SCR=v;store.set('script',v);applyScript();if(typeof render==='function'){render()}try{if(set&&set.on)sync()}catch{}}
+function setScript(v){SCR=v;store.set('script',v);applyScript();if(typeof render==='function'){render()}if(set.on)schedule()}
 let loc=store.get('loc',null), set=store.get('set',{n:[true,true,true],lead:0,on:false});
 const min=6e4, fmt=t=>t?t.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'—';
 const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -269,9 +271,8 @@ function calc(d){if(!loc)return null;const x=SUN.times(d,loc.lat,loc.lng,loc.el|
 const NAMES={pratah:'Prātaḥ Sandhyā',madhyahnika:'Mādhyāhnika',sayam:'Sāyaṁ Sandhyā'},KEYS=['pratah','madhyahnika','sayam'];
 const KALA=[['uttama','Uttama'],['madhyama','Madhyama'],['adhama','Adhama']];
 const span=([a,b])=>b>a?`${fmt(a)} – ${fmtE(b)}`:'—';
-const summary=v=>KALA.map(([k,l])=>`${l} ${span(v[k])}`).join('\n');
 function events(d){const s=calc(d);if(!s||s.polar)return[];
- return KEYS.map((k,i)=>({k:i,name:NAMES[k],at:s.K[k].start,end:s.K[k].end,body:summary(s.K[k])}))}
+ return KEYS.map(k=>({name:NAMES[k],at:s.K[k].start}))}
 
 // ---- pañcāṅga ----
 const pcCache=new Map();
@@ -465,7 +466,7 @@ function initBackup(){$('bkCode').textContent=uid;
   if(!res){$('bkSt').textContent='Could not reach the server. Try again when online.';return}
   if(!res.days){$('bkSt').textContent='No record found for that code.';return}
   uid=code;store.set('uid',uid);$('bkCode').textContent=uid;render();pushLog();
-  if(set.on&&perm()==='granted'){try{const sub=await subscribe();await sync({sub})}catch{await sync()}}else sync();
+  schedule();
   const msg=`Restored ${res.days} day${res.days>1?'s':''} of record. This phone now uses the same backup code.`;$('bkSt').textContent=msg;setTimeout(()=>$('bkSt').textContent=msg,1500)}}
 // pull on open (in case another device or a reinstall has more)
 async function bootBackup(){initBackup();const before=JSON.stringify(log);const r=await pullLog();if(r&&r.added)render();if(store.get('backupPending',false)||JSON.stringify(log)!==before||r&&!r.days&&Object.keys(log).length)pushLog()}
@@ -615,7 +616,7 @@ $('detail').checked=store.get('detail',false);$('detail').onchange=()=>{store.se
 // location
 async function place(lat,lng){try{const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=12&lat=${lat}&lon=${lng}`,{headers:{'Accept-Language':'en'}});const j=await r.json();const a=j.address||{};return a.city||a.town||a.village||a.suburb||a.county||j.name||''}catch{return ''}}
 async function elev(lat,lng){try{const r=await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${lat}&longitude=${lng}`);const j=await r.json();return j.elevation?.[0]??null}catch{return null}}
-function useLoc(l){loc=l;store.set('loc',loc);render();schedule(true)}
+function useLoc(l){loc=l;store.set('loc',loc);render();schedule()}
 $('locate').onclick=()=>{if(!navigator.geolocation){$('locCoords').textContent='Location is not available in this browser';return}
  $('locCoords').textContent='Finding you…';
  navigator.geolocation.getCurrentPosition(async p=>{const {latitude:lat,longitude:lng,altitude}=p.coords;
@@ -633,46 +634,106 @@ $('day').onchange=e=>{const [y,m,d]=e.target.value.split('-').map(Number);if(y){
 
 // notifications & server sync
 const SERVER='https://sandhya.mvp004.workers.dev';
-let swReg=null;
+
 const hasN=()=>'Notification' in window, perm=()=>hasN()?Notification.permission:'unsupported';
 const standalone=()=>window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 let uid=store.get('uid',null);if(!uid){uid=(crypto.randomUUID?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16)));store.set('uid',uid)}
-const swReady=('serviceWorker' in navigator)?navigator.serviceWorker.register('sw.js').then(r=>(swReg=r,navigator.serviceWorker.ready)).catch(()=>null):Promise.resolve(null);
-['n0','n1','n2'].forEach((id,i)=>{$(id).checked=set.n[i];$(id).onchange=()=>{set.n[i]=$(id).checked;store.set('set',set);schedule(true)}});
-$('lead').value=set.lead;$('lead').onchange=()=>{set.lead=+$('lead').value;store.set('set',set);schedule(true)};
+['n0','n1','n2'].forEach((id,i)=>{$(id).checked=set.n[i];$(id).onchange=()=>{set.n[i]=$(id).checked;store.set('set',set);schedule()}});
+$('lead').value=set.lead;$('lead').onchange=()=>{set.lead=+$('lead').value;store.set('set',set);schedule()};
 $('autoloc').checked=store.get('autoloc',true);$('autoloc').onchange=()=>store.set('autoloc',$('autoloc').checked);
-async function notify(title,body){const o={body,icon:'icon-192.png',badge:'icon-192.png',tag:title+body};
- try{const r=await swReady;if(r){await r.showNotification(title,o);return}}catch{}
- try{new Notification(title,o)}catch{}}
-let syncT=null,serverOk=null;
-async function sync(extra={}){if(!loc)return null;
- const body={id:uid,lat:loc.lat,lng:loc.lng,el:loc.el||0,place:/location/i.test(loc.name||'')?'':loc.name,tz:Intl.DateTimeFormat().resolvedOptions().timeZone,prefs:{n:set.n.map(x=>x?1:0),lead:set.lead,script:SCR||'en'},...extra};
- try{const r=await fetch(SERVER+'/user',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});serverOk=r.ok;return r.ok?await r.json():null}catch{serverOk=false;return null}}
-function schedule(push){clearTimeout(syncT);if(push)syncT=setTimeout(()=>sync().then(()=>status()),400);status()}
-function nextLocal(){const now=Date.now();for(let i=0;i<2;i++){const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()+i);
- for(const e of events(d)){if(!set.n[e.k])continue;const t=e.at-set.lead*min;if(t>now)return {...e,t}}}return null}
-function status(){let s;const next=nextLocal();
- if(!hasN())s=ios&&!standalone()?'On iPhone, notifications only work when the app is opened from its Home Screen icon. In Safari tap Share, then Add to Home Screen, then open it from that icon.':'This browser cannot show notifications. Open the page in Chrome or Safari, not inside another app.';
- else if(perm()==='denied')s='Notifications are blocked. Allow them for this app in your phone settings.';
- else if(!set.on||perm()!=='granted')s='Notifications are off.';
- else if(!loc)s='Set your location first.';
- else if(serverOk===false)s='Could not reach the reminder server. Check your internet connection.';
- else s=next?`Next: ${next.name} at ${fmt(new Date(next.t))}${new Date(next.t).getDate()!==new Date().getDate()?' tomorrow':''}${loc.name&&!/location/i.test(loc.name)?' · '+loc.name:''}`:'No more alerts today.';
- $('nst').textContent=s;$('nst').style.color=/Next|No more/.test(s)?'':'var(--acc)';$('notif').textContent=set.on&&perm()==='granted'?'Turn off notifications':'Turn on notifications'}
-const u8=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((s.length+3)%4)),c=>c.charCodeAt(0));
-async function subscribe(){const r=await swReady;if(!r||!r.pushManager)throw new Error('Push is not supported here');
- let sub=await r.pushManager.getSubscription();
- if(!sub){const {key}=await (await fetch(SERVER+'/vapid')).json();sub=await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(key)})}
- return sub.toJSON()}
-$('notif').onclick=async()=>{$('nst').textContent='Setting up…';
- try{if(!hasN()){status();return}
-  if(set.on&&perm()==='granted'){set.on=false;store.set('set',set);try{const r=await swReady;const sb=await r?.pushManager?.getSubscription();await sb?.unsubscribe()}catch{}await sync({sub:null});status();return}
-  const p=await Notification.requestPermission();if(p!=='granted'){set.on=false;store.set('set',set);status();return}
-  if(!loc){$('nst').textContent='Tap “Locate me” first, then turn on notifications.';return}
-  const sub=await subscribe();const res=await sync({sub});set.on=!!res;store.set('set',set);status()}
- catch(e){$('nst').textContent='Could not turn on notifications: '+e.message}};
-$('test').onclick=async()=>{try{if(!hasN()){status();return}if(perm()!=='granted'){const p=await Notification.requestPermission();if(p!=='granted'){status();return}}await notify('Sandhyā Kāla','Notifications are working');$('nst').textContent='Test sent. If no alert appeared, check notification settings for this app.'}catch(e){$('nst').textContent='Test failed: '+e.message}};
+const client=reminderClient(SERVER);
+let busy=false,issue='',scheduledAt=null,syncTimer,pending=false,lastPermission=perm();
+const android=/Android/i.test(navigator.userAgent);
+function unavailable(){
+ if(!window.isSecureContext)return 'Open Sandhyā over HTTPS to use notifications.';
+ if(ios&&!standalone())return 'In Safari, tap Share, then Add to Home Screen. Open Sandhyā from that icon to enable notifications.';
+ if(!hasN()||!navigator.serviceWorker)return 'Open Sandhyā directly in Chrome or Safari to use notifications.';
+ if(perm()==='denied')return android?
+  'In Chrome, open this site and tap Page info → Permissions → Notifications → Allow. In Android Settings, allow notifications for Chrome and Sandhyā, then return here.':
+  'Allow notifications for this website in browser settings and for the app in device settings. Then try again.';
+ return '';
+}
+async function allowNotifications(){
+ const reason=unavailable();if(reason)throw new Error(reason);
+ // Ask directly from a tap, before waiting for the service worker or the network.
+ if(perm()!=='granted'&&await Notification.requestPermission()!=='granted')
+  throw new Error(unavailable()||'Permission was dismissed. Tap again and choose Allow.');
+}
+function userSettings(){
+ return {id:uid,lat:loc.lat,lng:loc.lng,el:loc.el||0,place:/location/i.test(loc.name||'')?'':loc.name,
+  tz:Intl.DateTimeFormat().resolvedOptions().timeZone,
+  prefs:{n:set.n.map(x=>x?1:0),lead:set.lead,script:SCR||'en'}};
+}
+function reminderStatus(){
+ const allowed=perm()==='granted',on=set.on&&allowed;
+ $('notif').disabled=$('test').disabled=busy;
+ $('notif').textContent=on?'Turn off notifications':'Turn on notifications';
+ $('retry').hidden=busy||!on||!issue;
+ let message=unavailable()||issue;
+ if(busy)message='Updating reminders…';
+ else if(!message){
+  if(!loc)message='Set your location before turning on reminders.';
+  else if(!set.n.some(Boolean))message='Select at least one sandhyā to receive reminders.';
+  else if(!on)message='Notifications are off.';
+  else if(!scheduledAt)message='Checking the reminder schedule…';
+  else{
+   const when=new Date(scheduledAt);
+   const event=events(dateFor(ymd(when))).find(e=>Math.abs(e.at-set.lead*min-scheduledAt)<=min);
+   const label=event?L(event.name):'Reminder';
+   message=(scheduledAt>Date.now()?'Next':'Due')+' · '+label+' · '+when.toLocaleDateString('en-IN',{day:'numeric',month:'short'})+' at '+fmt(when);
+  }
+ }
+ $('nst').textContent=message;
+}
+async function updateReminders(action='refresh'){
+ if(busy){pending=true;return}
+ if(perm()!==lastPermission){
+  lastPermission=perm();issue='';$('testStatus').textContent='';
+ }
+ clearTimeout(syncTimer);
+ if(action==='refresh'&&(!set.on||!loc||perm()!=='granted')){reminderStatus();return}
+ busy=true;issue='';reminderStatus();
+ try{
+  if(!loc)throw new Error('Tap “Locate me” or enter your coordinates first.');
+  if(action==='off'){
+   await client.disable(userSettings());set.on=false;scheduledAt=null;
+  }else{
+   if(action==='on'){
+    if(!set.n.some(Boolean))throw new Error('Choose at least one sandhyā first.');
+    await allowNotifications();
+   }
+   scheduledAt=await client.enable(userSettings());
+   set.on=true;
+  }
+  store.set('set',set);
+ }catch(e){
+  issue=e.message||'Could not update reminders. Please retry.';
+ }finally{
+  lastPermission=perm();busy=false;reminderStatus();
+  if(pending){pending=false;if(set.on)schedule()}
+ }
+}
+function schedule(){
+ clearTimeout(syncTimer);scheduledAt=null;issue='';reminderStatus();
+ if(busy)pending=true;
+ else if(set.on)syncTimer=setTimeout(()=>updateReminders(),400);
+}
+$('notif').onclick=()=>updateReminders(set.on&&perm()==='granted'?'off':'on');
+$('retry').onclick=()=>updateReminders('on');
+$('test').onclick=async()=>{
+ $('test').disabled=true;$('testStatus').textContent='Testing this device…';
+ try{
+  await allowNotifications();
+  await client.test();
+  $('testStatus').textContent='Local test accepted. If no alert appeared, check app notifications and Do Not Disturb. Scheduled reminders are separate.';
+ }catch(e){$('testStatus').textContent='Test failed. '+e.message}
+ finally{$('test').disabled=busy}
+};
+window.addEventListener('online',()=>updateReminders());
+navigator.permissions?.query({name:'notifications'}).then(q=>{
+ q.onchange=()=>{if(!busy)updateReminders()};
+}).catch(()=>{});
 // refresh location quietly when the app opens (only if permission was already given)
 let lastAuto=0;
 async function autoLocate(){if(!$('autoloc').checked||!navigator.geolocation||Date.now()-lastAuto<15*60e3)return;
@@ -680,7 +741,7 @@ async function autoLocate(){if(!$('autoloc').checked||!navigator.geolocation||Da
  lastAuto=Date.now();navigator.geolocation.getCurrentPosition(async p=>{const {latitude:lat,longitude:lng}=p.coords;
   if(loc&&Math.abs(loc.lat-lat)<.02&&Math.abs(loc.lng-lng)<.02)return; // under ~2 km: keep
   const [nm,dem]=await Promise.all([place(lat,lng),elev(lat,lng)]);useLoc({lat,lng,el:dem||0,name:nm||'Current location'})},()=>{},{maximumAge:600000,timeout:15000})}
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();status();autoLocate()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();if(!busy)updateReminders();autoLocate()}});
 applyScript();$('scrSel').onchange=e=>setScript(e.target.value);
 document.querySelectorAll('#scr .sopt').forEach(b=>b.onclick=()=>{$('scr').classList.remove('on');setScript(b.dataset.s);askCal()});
 function setCal(v){CAL=v;store.set('cal',v);render()}
@@ -688,7 +749,12 @@ document.querySelectorAll('#calSeg button').forEach(b=>b.onclick=()=>setCal(b.da
 document.querySelectorAll('#calQ .sopt').forEach(b=>b.onclick=()=>{$('calQ').classList.remove('on');setCal(b.dataset.c)});
 const askCal=()=>{if(!CAL)$('calQ').classList.add('on')};
 if(!SCR)$('scr').classList.add('on');else askCal();
-bootBackup();render();status();if(set.on&&loc){(perm()==='granted'?subscribe().then(sub=>sync({sub})).catch(()=>sync()):sync()).then(()=>status())}autoLocate();setInterval(()=>{if(!document.hidden)drawArc&&render()},60e3);
+bootBackup();render();updateReminders();autoLocate();
+setInterval(()=>{
+ if(document.hidden)return;
+ render();
+ if(scheduledAt&&scheduledAt<Date.now()-min&&!busy)updateReminders();
+},60e3);
 }
 </script>
 </body>
